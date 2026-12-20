@@ -70,165 +70,56 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# OptiBot Default System Prompt
-DEFAULT_SYSTEM_PROMPT = """You are OptiBot, the customer-support bot for OptiSigns.com.
+from src.ai_integration.assistant import SYSTEM_PROMPT
+from src.ai_integration.client import AIClient, AIError
+from src.ai_integration.knowledge import read_knowledge
 
-• Tone: helpful, factual, concise.
-• Only answer using the uploaded docs.
-• Max 5 bullet points; else link to the doc.
-• Cite up to 3 "Article URL:" lines per reply."""
-
-# Initialize Session States
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-
-# Header UI
 st.markdown('<div class="main-title">🤖 OptiBot Assistant</div>', unsafe_allow_html=True)
 st.markdown('<div class="sub-title">Customer Support Chatbot for OptiSigns.com</div>', unsafe_allow_html=True)
+api_key = os.getenv("AI_API_KEY") or os.getenv("API_KEY")
+try:
+    knowledge = read_knowledge()
+except (ValueError, OSError) as error:
+    st.error(str(error))
+    st.stop()
 
-# Sidebar configurations
 with st.sidebar:
-    st.markdown('<div class="sidebar-header">Configuration & Status</div>', unsafe_allow_html=True)
-    
-    # 1. API Status
-    api_key = os.getenv("AI_API_KEY") or os.getenv("API_KEY")
-    if api_key:
-        st.markdown('API Status: <span class="status-connected">● Active (Gemini)</span>', unsafe_allow_html=True)
-    else:
-        st.markdown('API Status: <span class="status-disconnected">● Key Missing</span>', unsafe_allow_html=True)
-        st.error("AI_API_KEY is not defined in your environment/dotenv file.")
-        
-    # Model Selector
-    model_name = st.selectbox(
-        "Choose Gemini Model",
-        options=["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-flash-latest", "gemini-2.0-flash"],
-        index=3,
-        help="If the model experiences high demand (503 error), try switching to another model."
-    )
-
-        
-    # 2. Knowledge Base Details
-    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    state_file_path = os.path.join(project_root, "data", "state", "sync_state.json")
-    
-    articles = {}
-    if os.path.exists(state_file_path):
-        try:
-            with open(state_file_path, "r", encoding="utf-8") as f:
-                state_data = json.load(f)
-                articles = state_data.get("articles", {})
-        except Exception as e:
-            st.sidebar.error(f"Error loading state: {e}")
-            
-    st.markdown("---")
-    st.markdown(f"**Knowledge Base: {len(articles)} Documents**")
-    
-    if articles:
-        with st.expander("Show synced document sources"):
-            for art_id, art_meta in articles.items():
-                title = art_meta.get("title", art_id)
-                url = art_meta.get("url", "#")
-                st.markdown(f"- [{title}]({url})")
-    else:
-        st.warning("No sync state found. Run document ingestion sync first.")
-
-    st.markdown("---")
-    # System Prompt customizer
-    system_prompt = st.text_area("System Instruction Prompt", value=DEFAULT_SYSTEM_PROMPT, height=200)
-
-    # Reset Conversation Button
+    st.markdown("### Configuration & Status")
+    st.write("API key: configured" if api_key else "API key: missing")
+    model_name = st.text_input("Gemini model", os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
+    st.write(f"Knowledge Base: {len(knowledge['articles'])} documents")
+    with st.expander("Document sources"):
+        for article in knowledge["articles"].values():
+            st.markdown(f"- [{article['title']}]({article['source_url']})")
+    st.text_area("System prompt", SYSTEM_PROMPT, height=200, disabled=True)
     if st.button("Clear Chat History", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
-# Pre-construct file parts for Grounding
-file_parts = []
-for art_id, art_meta in articles.items():
-    file_id = art_meta.get("file_id")
-    if file_id:
-        file_parts.append({
-            "file_data": {
-                "mime_type": "text/markdown",
-                "file_uri": f"https://generativelanguage.googleapis.com/v1beta/{file_id}"
-            }
-        })
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+if not api_key or not knowledge.get("store_name") or not knowledge["articles"]:
+    st.info("Configure AI_API_KEY and run python -m src.load_knowledge first.")
+    st.stop()
 
-# Render chat history
-import datetime
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
-        if "time" in message:
-            st.markdown(f'<div style="font-size: 0.75rem; color: #8892b0; text-align: left; margin-top: 4px; margin-right: 5px;">{message["time"]}</div>', unsafe_allow_html=True)
 
-# Chat input
 if prompt := st.chat_input("Ask OptiBot a question about OptiSigns..."):
-    current_time = datetime.datetime.now().strftime("%I:%M %p")
-    # Display user message
     with st.chat_message("user"):
         st.markdown(prompt)
-        st.markdown(f'<div style="font-size: 0.75rem; color: #8892b0; text-align: left; margin-top: 4px; margin-right: 5px;">{current_time}</div>', unsafe_allow_html=True)
-    
-    st.session_state.messages.append({"role": "user", "content": prompt, "time": current_time})
-    
-    # Generate bot response
     with st.chat_message("assistant"):
-        message_placeholder = st.empty()
-        
-        if not api_key:
-            message_placeholder.error("Cannot query model. AI_API_KEY is missing.")
-        else:
-            # Build API contents payload
-            # Format history for Gemini API. Gemini REST API multi-turn format:
-            # { "role": "user", "parts": [ { "text": ... } ] }
-            # For the very first query, or always, we attach file_parts to the very first user message.
-            api_contents = []
-            
-            # Map history into Gemini's format
-            for i, msg in enumerate(st.session_state.messages):
-                role = "user" if msg["role"] == "user" else "model"
-                parts = [{"text": msg["content"]}]
-                
-                # Prepend the grounding files to the first user message
-                if i == 0 and role == "user":
-                    parts = file_parts + parts
-                    
-                api_contents.append({
-                    "role": role,
-                    "parts": parts
-                })
-            
-            # Make API Call
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-            payload = {
-                "contents": api_contents,
-                "systemInstruction": {
-                    "parts": [{"text": system_prompt}]
-                }
-            }
-            headers = {"Content-Type": "application/json"}
-            
-            try:
-                with st.spinner("OptiBot is typing..."):
-                    response = requests.post(url, headers=headers, json=payload, timeout=60)
-                
-                if response.status_code == 200:
-                    result = response.json()
-                    candidates = result.get("candidates", [])
-                    if candidates:
-                        text_response = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                        
-                        # Render text and timestamp
-                        bot_time = datetime.datetime.now().strftime("%I:%M %p")
-                        message_placeholder.markdown(text_response)
-                        st.markdown(f'<div style="font-size: 0.75rem; color: #8892b0; text-align: left; margin-top: 4px; margin-right: 5px;">{bot_time}</div>', unsafe_allow_html=True)
-                        
-                        # Add to chat history
-                        st.session_state.messages.append({"role": "assistant", "content": text_response, "time": bot_time})
-                    else:
-                        message_placeholder.error("Empty response candidates from Gemini API.")
-                else:
-                    message_placeholder.error(f"Gemini API Error (status {response.status_code}): {response.text}")
-                    
-            except Exception as e:
-                message_placeholder.error(f"Error connecting to Gemini API: {e}")
+        try:
+            with st.spinner("OptiBot is typing..."):
+                result = AIClient(api_key).answer(
+                    prompt, knowledge["store_name"], knowledge["articles"],
+                    model_name, history=st.session_state.messages,
+                )
+            st.markdown(result["text"])
+            st.session_state.messages.extend([
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": result["text"]},
+            ])
+        except (AIError, ValueError) as error:
+            st.error(str(error))
