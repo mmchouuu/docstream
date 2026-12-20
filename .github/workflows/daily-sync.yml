@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: '17 18 * * *' # 01:17 Asia/Ho_Chi_Minh (UTC+7)
   workflow_dispatch:
+    inputs:
+      recover_run_id:
+        description: 'Recovery only: failed run ID; refresh DOCSTREAM_STATE_JSON first'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -52,6 +58,11 @@ jobs:
               });
               if (jobs.jobs.some(j => (j.steps || []).some(s =>
                   s.name === 'Synchronize' && s.conclusion !== 'skipped'))) {
+                if (context.eventName === 'workflow_dispatch' &&
+                    context.payload.inputs?.recover_run_id === String(run.id)) {
+                  core.warning('Using refreshed local checkpoint after explicit recovery for run ' + run.id);
+                  return;
+                }
                 throw new Error('Previous sync has no checkpoint. Restore it before retrying; refusing stale bootstrap.');
               }
             }
@@ -89,7 +100,7 @@ jobs:
           AI_API_KEY: ${{ secrets.AI_API_KEY }}
         run: |
           test -n "$AI_API_KEY" || { echo "::error::Set the AI_API_KEY Actions secret."; exit 1; }
-          docker run --rm -e AI_API_KEY -e DATA_DIR=/data \
+          docker run --rm --user "$(id -u):$(id -g)" -e AI_API_KEY -e DATA_DIR=/data \
             --mount "type=bind,source=$PWD/runtime-data,target=/data" \
             docstream-sync 2>&1 | tee sync.log
 
