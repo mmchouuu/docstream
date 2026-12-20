@@ -1,0 +1,126 @@
+name: Daily support sync
+
+on:
+  schedule:
+    - cron: '17 18 * * *' # 01:17 Asia/Ho_Chi_Minh (UTC+7)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: docstream-daily-state
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Find previous checkpoint
+        id: checkpoint
+        uses: actions/github-script@v9
+        with:
+          script: |
+            if (Number(process.env.GITHUB_RUN_ATTEMPT || '1') > 1) {
+              throw new Error('Use Run workflow for a new run, not Re-run jobs, so the last checkpoint is retained.');
+            }
+            const repo = context.repo;
+            const branch = context.payload.repository.default_branch;
+            const {data} = await github.rest.actions.listWorkflowRuns({
+              ...repo, workflow_id: 'daily-sync.yml', branch, per_page: 100
+            });
+            for (const run of data.workflow_runs) {
+              if (run.id === context.runId || run.status !== 'completed' ||
+                  !['schedule', 'workflow_dispatch'].includes(run.event)) continue;
+              const {data: saved} = await github.rest.actions.listWorkflowRunArtifacts({
+                ...repo, run_id: run.id, per_page: 100
+              });
+              const artifact = saved.artifacts.find(a => a.name === 'docstream-checkpoint' && !a.expired);
+              if (artifact) {
+                core.setOutput('run_id', String(run.id));
+                return;
+              }
+              const {data: jobs} = await github.rest.actions.listJobsForWorkflowRun({
+                ...repo, run_id: run.id, per_page: 100
+              });
+              if (jobs.jobs.some(j => (j.steps || []).some(s =>
+                  s.name === 'Synchronize' && s.conclusion !== 'skipped'))) {
+                throw new Error('Previous sync has no checkpoint. Restore it before retrying; refusing stale bootstrap.');
+              }
+            }
+            if (data.total_count > 100) {
+              throw new Error('No recent checkpoint found; restore a known checkpoint before syncing.');
+            }
+
+      - name: Restore checkpoint
+        if: steps.checkpoint.outputs.run_id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: docstream-checkpoint
+          path: runtime-data
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.checkpoint.outputs.run_id }}
+
+      - name: Prepare checkpoint
+        env:
+          BOOTSTRAP_STATE_JSON: ${{ secrets.DOCSTREAM_STATE_JSON }}
+          CHECKPOINT_RESTORED: ${{ steps.checkpoint.outputs.run_id != '' }}
+        run: python3 -m scripts.checkpoint prepare
+
+      - name: Build
+        run: docker build -t docstream-sync .
+
+      - name: Tests
+        run: |
+          docker run --rm --mount "type=bind,source=$PWD/tests,target=/app/tests,readonly" \
+            --mount "type=bind,source=$PWD/scripts,target=/app/scripts,readonly" \
+            docstream-sync python -m unittest discover -s tests -q 2>&1 | tee tests.log
+
+      - name: Synchronize
+        id: sync
+        env:
+          AI_API_KEY: ${{ secrets.AI_API_KEY }}
+        run: |
+          test -n "$AI_API_KEY" || { echo "::error::Set the AI_API_KEY Actions secret."; exit 1; }
+          docker run --rm -e AI_API_KEY -e DATA_DIR=/data \
+            --mount "type=bind,source=$PWD/runtime-data,target=/data" \
+            docstream-sync 2>&1 | tee sync.log
+
+      - name: Validate checkpoint
+        id: valid_checkpoint
+        if: always() && hashFiles('runtime-data/state/file_search.json') != ''
+        run: python3 -m scripts.checkpoint validate
+
+      - name: Save checkpoint
+        if: always() && steps.valid_checkpoint.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: docstream-checkpoint
+          path: runtime-data/
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Save logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: docstream-logs
+          path: |
+            sync.log
+            tests.log
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: Run summary
+        if: always()
+        env:
+          SYNC_OUTCOME: ${{ steps.sync.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: python3 -m scripts.checkpoint summary
