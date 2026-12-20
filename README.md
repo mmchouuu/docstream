@@ -19,11 +19,11 @@ docker run --rm --env-file .env -e DATA_DIR=/data --mount type=bind,source=/abso
 
 **Indexing & delta:** Python uploads Markdown into a persistent Gemini File Search store and waits for ACTIVE documents. Content/title/URL hashes detect changes; unchanged files are skipped. Replacements are indexed before old documents are retired. Preserve `data/state/file_search.json` between runs; `DATA_DIR` selects the data root. Failures exit nonzero.
 
-**Chunking:** Gemini-managed whitespace chunks, maximum 200 words with 20-word overlap. Logs report added/updated/skipped/failed and successfully indexed files.
+**Chunking:** Gemini-managed whitespace chunks, maximum 200 words with 20-word overlap. Logs report added/updated/skipped/failed and successfully indexed files. `estimated_chunks` counts local 200/20-word windows across `estimated_chunk_files` examined Markdown files, including skipped files; it is not Gemini's actual embedded-chunk count.
 
 **Daily job:** GitHub Actions at 01:17 Vietnam time (18:17 UTC). [Verified logs](https://github.com/mmchouuu/docstream/actions/runs/50600175664): 0 added, 0 updated, 36 skipped, 0 failed; checkpoint restored across runners. [Setup/recovery](docs/deployment.md).
 
-**Validation:** `python -m unittest discover -s tests -v` — 76 tests passed.
+**Validation:** `python -m unittest discover -s tests -v` — 78 tests passed.
 
 **Sample answer:** `How do I add a YouTube video?`
 

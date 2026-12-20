@@ -17,6 +17,12 @@ HASH_VERSION = "markdown-v2-chunk-200-20"
 
 
 class SyncCoordinator:
+    @staticmethod
+    def estimate_chunks(markdown: str) -> int:
+        """Estimate 200-word windows with 20-word overlap, not provider totals."""
+        words = len(markdown.split())
+        return 0 if not words else 1 + max(0, (words - 200 + 179) // 180)
+
     def __init__(
         self, state_manager: StateManager, normalizer: HtmlNormalizer,
         markdown_dir: str, ai_client: Optional[AIClient] = None,
@@ -168,6 +174,8 @@ class SyncCoordinator:
                     StateManager(str(backup)).save_state(state)
             self._initialize(state)
             self.indexed_this_run = 0
+            self.estimated_chunks_this_run = 0
+            self.estimated_chunk_files_this_run = 0
             stats = {"added": 0, "updated": 0, "skipped": 0, "failed": 0}
             failed_ids = set()
             resumed_ids = set()
@@ -200,12 +208,15 @@ class SyncCoordinator:
                 **stats, "status": "failure" if stats["failed"] else "success",
                 "files_indexed": self.indexed_this_run,
                 "files_skipped": stats["skipped"], "provider_chunks_embedded": None,
+                "estimated_chunks": self.estimated_chunks_this_run,
+                "estimated_chunk_files": self.estimated_chunk_files_this_run,
             }
             self._save(state)
-            logger.info("Sync status=%s added=%s updated=%s skipped=%s failed=%s files_indexed=%s provider_chunks=unknown",
+            logger.info("Sync status=%s added=%s updated=%s skipped=%s failed=%s files_indexed=%s estimated_chunks=%s estimated_chunk_files=%s provider_chunks=unknown",
                         state["last_run"]["status"],
                         *[stats[key] for key in ("added", "updated", "skipped", "failed")],
-                        self.indexed_this_run)
+                        self.indexed_this_run, self.estimated_chunks_this_run,
+                        self.estimated_chunk_files_this_run)
             return not stats["failed"], stats
 
     def _sync_article(
@@ -224,6 +235,8 @@ class SyncCoordinator:
         filename = article.get("filename") or self.normalizer.article_filename(article)
         if not isinstance(filename, str) or Path(filename).name != filename or not filename.endswith(".md"):
             raise ValueError("Invalid Markdown filename.")
+        self.estimated_chunks_this_run += self.estimate_chunks(markdown)
+        self.estimated_chunk_files_this_run += 1
         checksum = self.content_checksum(markdown, title, source_url)
         old = state["articles"].get(article_id, {})
         remote_name = old.get("document_name")
