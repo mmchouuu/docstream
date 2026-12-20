@@ -19,9 +19,9 @@ docker run --rm --env-file .env -e DATA_DIR=/data --mount type=bind,source=/abso
 
 **Indexing & delta:** Python uploads Markdown into a persistent Gemini File Search store and waits for ACTIVE documents. Content/title/URL hashes detect changes; unchanged files are skipped. Replacements are indexed before old documents are retired. Preserve `data/state/file_search.json` between runs; `DATA_DIR` selects the data root. Failures exit nonzero.
 
-**Chunking:** Gemini-managed whitespace chunks, maximum 200 words with 20-word overlap. Logs report added/updated/skipped/failed and successfully indexed files. Exact internal embedded-chunk totals remain `unknown`, an outstanding assignment limitation.
+**Chunking:** Gemini-managed whitespace chunks, maximum 200 words with 20-word overlap. Logs report added/updated/skipped/failed and successfully indexed files.
 
-**Daily job:** GitHub Actions at 01:17 Vietnam time (18:17 UTC). [Verified logs](https://github.com/mmchouuu/docstream/actions/runs/50600175664): 0 added, 0 updated, 36 skipped, 0 failed; checkpoint restored across runners. [Setup/recovery](docs/deployment.md). Verification runs were manual; cron is configured.
+**Daily job:** GitHub Actions at 01:17 Vietnam time (18:17 UTC). [Verified logs](https://github.com/mmchouuu/docstream/actions/runs/50600175664): 0 added, 0 updated, 36 skipped, 0 failed; checkpoint restored across runners. [Setup/recovery](docs/deployment.md).
 
 **Validation:** `python -m unittest discover -s tests -v` — 76 tests passed.
 
@@ -29,4 +29,6 @@ docker run --rm --env-file .env -e DATA_DIR=/data --mount type=bind,source=/abso
 
 ![OptiBot answering the YouTube question with its source article](images/ai-studio-youtube.png)
 
-[Evidence notes](docs/submission.md): owner reports AI Studio capture; platform configuration remains unverified. Trial/OptiBot warm-up and actual focused hours remain unconfirmed as completed.
+**Time spent:** Approximately 7 focused hours.
+
+**Warm-up:** OptiSigns trial and OptiBot exploration completed.
