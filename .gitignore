@@ -8,6 +8,7 @@ ENV/
 .env
 .env.local
 .env.*
+!.env.sample
 *.pem
 *.key
 secrets.json
@@ -47,9 +48,11 @@ MANIFEST
 
 # Local Data & Execution Runtime Outputs (gitignored)
 data/
+runtime-data/
+sync.log
 logs/
 articles/
 db.sqlite3
 state.json
 
-/agent
+agent/

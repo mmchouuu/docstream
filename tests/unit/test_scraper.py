@@ -65,7 +65,7 @@ class TestZendeskScraper(unittest.TestCase):
         mock_response_200 = MagicMock()
         mock_response_200.status_code = 200
         mock_response_200.json.return_value = {
-            "articles": [{"id": 999, "title": "Post Limit Article"}]
+            "articles": [{"id": 999, "title": "Post Limit Article", "body": "<p>Content</p>"}]
         }
         
         mock_get.side_effect = [mock_response_429, mock_response_200]
