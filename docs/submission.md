@@ -1,4 +1,4 @@
-# Remaining submission evidence
+# Submission evidence and remaining checks
 
 ## 1. Warm-up and time spent
 
@@ -20,7 +20,7 @@ You are OptiBot, the customer-support bot for OptiSigns.com.
 ```
 
 4. Ask exactly `How do I add a YouTube video?`. Check the answer against article 360051014713: Files/Assets → Apps → YouTube, enter name/URL, Save, then assign to a screen/playlist. The YouTube Dashboard article is a different feature.
-5. Capture the real AI Studio page showing the question, complete response and cited support URL, with at most five bullets and three Article URL lines. Include the platform identity; hide keys/account details. Save `images/ai-studio-youtube.png`, then replace the README's pending screenshot sentence with `![AI Studio YouTube answer](images/ai-studio-youtube.png)`.
+5. Capture the real AI Studio page showing the question, complete response and cited support URL, with at most five bullets and three Article URL lines. Include the platform identity; hide keys/account details. The supplied `images/ai-studio-youtube.png` is now embedded in README: it shows the exact question, five answer bullets and the source article URL. The owner identifies it as AI Studio, but the image crops out the platform frame; existing-store connection and system instruction configuration still need independent verification.
 
 AI Studio controls vary. If the available surface cannot connect an existing File Search store or set system instructions, this step is blocked: record the actual UI limitation rather than presenting ordinary chat or CLI as platform retrieval evidence. Do not fabricate or edit an answer into a screenshot. A platform configuration capture is useful alongside the answer screenshot.
 
